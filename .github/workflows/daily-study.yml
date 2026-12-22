@@ -16,6 +16,8 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 concurrency:
   group: daily-psalm-study
@@ -24,6 +26,9 @@ concurrency:
 jobs:
   run-study-agent:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -35,12 +40,14 @@ jobs:
           cache: "pip"
 
       - name: Install dependencies
-        run: pip install google-genai pydantic
+        run: pip install google-genai pydantic edge-tts
 
       - name: Run study agent
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.8-flash' }}
+          HEBREW_TTS_VOICE: ${{ vars.HEBREW_TTS_VOICE || 'he-IL-AvriNeural' }}
+          AUDIO_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USER: ${{ secrets.SMTP_USER }}
@@ -49,20 +56,42 @@ jobs:
           FORCE_RUN: ${{ inputs.force_run || 'false' }}
         run: python study_agent.py
 
-      - name: Commit updated progress.json
+      - name: Commit updated progress.json and audio MP3s
+        id: commit_audio
         run: |
-          if git diff --quiet -- progress.json; then
-            echo "No changes to progress.json; skipping commit."
+          git add progress.json
+          if [ -d audio ]; then
+            git add audio
+          fi
+
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No changes to commit."
             exit 0
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add progress.json
 
           next_psalm=$(python -c 'import json; d=json.load(open("progress.json")); print(d["current_psalm"])')
           last_date=$(python -c 'import json; d=json.load(open("progress.json")); print(d["last_study_date"])')
 
-          git commit -m "chore: advance psalm study to ${next_psalm} (${last_date})"
+          git commit -m "chore: advance psalm study to ${next_psalm} (${last_date}) and add audio"
           git pull --rebase --autostash origin "${{ github.ref_name }}"
           git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Pages
+        if: steps.commit_audio.outputs.changed == 'true'
+        uses: actions/configure-pages@v5
+
+      - name: Upload audio artifact
+        if: steps.commit_audio.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "audio"
+
+      - name: Deploy to GitHub Pages
+        if: steps.commit_audio.outputs.changed == 'true'
+        id: deployment
+        uses: actions/deploy-pages@v4
