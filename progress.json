@@ -1,9 +1,10 @@
 {
-  "current_psalm": 2,
+  "current_psalm": 3,
   "total_psalms": 150,
   "cadence_days": 3,
-  "last_study_date": "2026-12-22",
+  "last_study_date": "2026-12-25",
   "completed_psalms": [
-    1
+    1,
+    2
   ]
 }
